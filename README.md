@@ -1,6 +1,6 @@
 # Pong Cup
 
-A multiplayer table tennis tournament in the browser. Someone creates a session and others join with a 4-character code or an invite link. Once players are ready, the host starts a random knockout bracket. Your mouse (or finger) is your bat, and the last player standing wins the cup. There's also a practice mode against the CPU.
+A multiplayer **ping pong** or **padel (singles)** tournament in the browser. Someone creates a session and others join with a 4-character code or an invite link. Once players are ready, the host starts a random knockout bracket. Your mouse (or finger) is your bat, and the last player standing wins the cup. There's also a practice mode against the CPU.
 
 It's a single static page (`public/index.html`) using **Firebase Hosting**, **Firebase Realtime Database** and **Anonymous Authentication**. There's no server to run.
 
@@ -21,6 +21,19 @@ firebase deploy           # deploys hosting + database rules
 ```
 
 Your game will be at `https://<project-id>.web.app`.
+
+## Game modes
+
+The host picks the game in the lobby, and practice mode offers both.
+
+**Ping pong**: your bat moves up and down. The first player to the chosen points (3, 5, 7 or 11) wins the match.
+
+**Padel (singles)**: a top-down padel court with glass walls.
+- Your racket moves anywhere in your half, so you can come in to the net or drop back to the glass.
+- Serves are underarm and diagonal, alternating sides each point. The serve changes hands each game.
+- Once your opponent has hit, the ball can come off **your back glass once** and you can still play it. You lose the point if it hits your back glass a second time, or comes back over the net without you touching it. The side glass is always in play.
+- Scoring is 15/30/40 with **golden point** at 40–40. A set is first to the chosen number of games, won by 2. At games level (e.g. 4–4), one deciding game takes the set.
+- Match lengths: 1 set to 2, 4 or 6 games, or best of 3 sets to 4 games.
 
 ## Configuration
 
