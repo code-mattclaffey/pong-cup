@@ -1,0 +1,30 @@
+{
+  "rules": {
+    "lobby": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null && $code.matches(/^pong-[a-z2-9]{4}$/) && (!data.exists() || data.child('uid').val() === auth.uid || !root.child('sessions/' + $code + '/players/' + data.child('uid').val()).exists())",
+        ".validate": "newData.child('uid').val() === auth.uid && newData.child('n').isString() && newData.child('n').val().length <= 16"
+      }
+    },
+    "sessions": {
+      "$code": {
+        ".read": "auth != null && $code.matches(/^pong-[a-z2-9]{4}$/)",
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.child('n').isString() && newData.child('n').val().length <= 16 && newData.child('j').isNumber()"
+          }
+        },
+        "g": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid"
+          }
+        },
+        "T": {
+          ".write": "auth != null && root.child('sessions/' + $code + '/players/' + auth.uid).exists()"
+        }
+      }
+    }
+  }
+}

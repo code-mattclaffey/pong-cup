@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pong Cup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful clubhouse tournament, loud but tidy
+   IDEA: a table tennis hall: blue table, white lines, orange ball, a bracket board on the wall
+   PICTURE: the live table itself, large; an attract-mode rally on the home screen
+   COLOUR+TYPE: hall navy, table blue #1d4fa8, ball orange #ff7a1a; Rubik 800 + Rubik
+   LAYOUT: one column; screens swap home → lobby → table + bracket */
+:root{color-scheme:light dark;--bg:light-dark(#eef2f8,#0b1324);--card:light-dark(#fff,#141f38);--ink:light-dark(#0b1324,#eef2f8);--mute:light-dark(#55607a,#9aa6c2);--line:light-dark(#d4dbe8,#26324f);--tbl:#1d4fa8;--org:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1{font-weight:800;font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-weight:800;font-size:22px;margin:0 0 12px}
+p{margin:0 0 12px}.mute{color:var(--mute)}.small{font-size:13px}
+.screen{max-width:1040px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,16px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+button{font:600 16px Rubik,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--org);color:#2a1300;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{font:16px Rubik,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+canvas{display:block;width:100%;aspect-ratio:8/5;border-radius:14px;touch-action:none;background:var(--tbl)}
+#cv{cursor:none}
+.note{font-size:14px;padding:10px 14px;border-radius:10px;background:light-dark(#fff3e6,#2b1d10);border:1px solid light-dark(#ffd2a8,#5a3a1c)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.hero{display:grid;gap:22px;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;margin-bottom:24px}
+@media(max-width:700px){.hero{grid-template-columns:1fr}}
+.sess{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.sess:first-child{border-top:0}
+</style>
+<section class="screen" id="home">
+  <div class="hero">
+    <div>
+      <h1>Pong Cup</h1>
+      <p class="mute">Start a session, get your mates in the lobby, and the bracket is drawn at random. Your mouse is your bat. First to the target score wins the match, and the last one standing takes the cup.</p>
+      <p id="netmsg" class="note" hidden></p>
+    </div>
+    <canvas id="attract" aria-label="Demo rally between two computer players"></canvas>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>Play</h2>
+      <label for="name" class="small mute">Your name</label>
+      <div class="row" style="margin:4px 0 14px"><input id="name" maxlength="16" placeholder="e.g. Matt" style="flex:1"></div>
+      <div class="row" style="margin-bottom:14px"><button id="create">Create session</button><button id="practice" class="ghost">Practise vs CPU</button></div>
+      <label for="code" class="small mute">Got a code?</label>
+      <div class="row" style="margin-top:4px"><input id="code" maxlength="4" placeholder="ABCD" style="flex:1;text-transform:uppercase;letter-spacing:.1em"><button id="join" class="ghost">Join</button></div>
+    </div>
+    <div class="card">
+      <h2>Open sessions</h2>
+      <div id="sessions"><p class="mute">No sessions open yet. Create one and it shows up here for everyone.</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.code{font-weight:800;font-size:clamp(40px,8vw,64px);letter-spacing:.12em;line-height:1;color:var(--org)}
+.pl{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.pl:first-child{border-top:0}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+.pill{margin-left:auto;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--line);white-space:nowrap}
+.pill.on{background:#00a05a;color:#fff}
+.tag{font-size:12px;color:var(--mute);border:1px solid var(--line);padding:1px 7px;border-radius:99px}
+</style>
+<section class="screen" id="lobby" hidden>
+  <div class="row" style="justify-content:space-between;margin-bottom:18px">
+    <div><p class="small mute" style="margin:0">Session code: share it with the players</p><div class="code" id="lcode">----</div></div>
+    <div class="row"><button class="ghost" id="copy">Copy invite link</button><button class="ghost" id="leave1">Leave</button></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2 id="pcount">Players</h2><div id="players"></div></div>
+    <div class="card">
+      <h2>Ready up</h2>
+      <p class="mute">Everyone who is ready gets drawn into the bracket. Anyone who isn't ready can watch.</p>
+      <div class="row" style="margin-bottom:16px"><button id="ready">I'm ready</button></div>
+      <div id="hostbox" hidden>
+        <label for="pts" class="small mute">Points to win a match</label>
+        <div class="row" style="margin-top:4px"><select id="pts"><option>3</option><option selected>5</option><option>7</option><option>11</option></select><button id="start" disabled>Start tournament</button></div>
+        <p class="small mute" id="starthint" style="margin-top:8px">You need at least 2 ready players.</p>
+      </div>
+      <p class="mute" id="waithost">Waiting for the host to start…</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.gh{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+#status{font-size:17px;font-weight:600}
+.br{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(180px,1fr);gap:14px;overflow-x:auto;padding:4px 2px 10px;margin-top:20px}
+.rd h3{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px}
+.m{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px;min-height:0;font:400 15px Rubik,system-ui,sans-serif}
+.m.live{border-color:var(--org)}.m.watch{box-shadow:0 0 0 2px var(--org)}
+.m div{display:flex;justify-content:space-between;gap:8px}.m .w{font-weight:800}.m .x{color:var(--mute);text-decoration:line-through}
+.m span:last-child{font-variant-numeric:tabular-nums}
+.champ{text-align:center;padding:22px;border-radius:14px;background:var(--org);color:#2a1300;margin-bottom:14px}
+.champ b{display:block;font-size:clamp(30px,6vw,48px);font-weight:800;line-height:1.1}
+</style>
+<section class="screen" id="game" hidden>
+  <div class="gh"><div><p class="small mute" style="margin:0" id="roundlbl"></p><div id="status"></div></div>
+    <div class="row"><button class="ghost" id="leave2">Leave</button></div></div>
+  <div id="champ"></div>
+  <canvas id="cv" aria-label="Table tennis table. Move your mouse up and down to move your bat."></canvas>
+  <p class="small mute" style="margin-top:8px">Move your mouse (or drag your finger) up and down anywhere on the page to move your bat. You're always the red bat on the left.</p>
+  <div class="br" id="bracket"></div>
+</section>
+
+<script type="module">
+const SDK='https://www.gstatic.com/firebasejs/13.4.0/';
+import {firebaseConfig} from './firebase-config.js';
+
+/* Firebase adapter: gives the game a small "room" API.
+   lobby/{code}                 open sessions list (written by each session's host)
+   sessions/{code}/players/{uid} name, join time, ready, colour (removed on disconnect)
+   sessions/{code}/g/{uid}       live bat/ball state, ~25 writes a second while playing
+   sessions/{code}/T             tournament bracket (written by the host) */
+async function connectFirebase(){
+  if(!firebaseConfig||!firebaseConfig.databaseURL||JSON.stringify(firebaseConfig).includes('YOUR_'))throw new Error('config');
+  const [{initializeApp},{getAuth,signInAnonymously,setPersistence,browserSessionPersistence},{getDatabase,ref,set,update,remove,onValue,onDisconnect}]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(SDK+f)));
+  const app=initializeApp(firebaseConfig),auth=getAuth(app);
+  await setPersistence(auth,browserSessionPersistence); // one identity per tab
+  const {user}=await signInAnonymously(auth);const uid=user.uid,db=getDatabase(app);
+  let offset=0;onValue(ref(db,'.info/serverTimeOffset'),s=>{offset=s.val()||0});
+  const now=()=>Date.now()+offset;
+  let lobby={},adKey='',adRef=null;const lobbyFns=[];
+  onValue(ref(db,'lobby'),s=>{lobby=s.val()||{};lobbyFns.forEach(f=>f())},()=>{});
+  return{
+    peers(){return Object.entries(lobby).map(([c,v])=>({peer:c,presence:{sess:c,n:v&&v.n,cnt:v&&v.cnt,st:v&&v.st}}))},
+    onPeers(fn){lobbyFns.push(fn);return()=>{}},
+    presence(p){
+      if(p.sess){const k=JSON.stringify(p);if(k===adKey)return Promise.resolve();adKey=k;adRef=ref(db,'lobby/'+p.sess);
+        onDisconnect(adRef).remove();return set(adRef,{uid,n:String(p.n||'').slice(0,16),cnt:p.cnt|0,st:String(p.st||'lobby'),ts:now()})}
+      if(adRef){const r=adRef;adRef=null;adKey='';onDisconnect(r).cancel();return remove(r)}
+      return Promise.resolve()},
+    async join(code){
+      const base='sessions/'+code,pRef=ref(db,base+'/players/'+uid),gRef=ref(db,base+'/g/'+uid),tRef=ref(db,base+'/T');
+      let players={},games={},tNode=null,fns=[],errs=[],gPending=null,gLast=0,gTimer=null;const unsubs=[];
+      await onDisconnect(pRef).remove();await onDisconnect(gRef).remove();
+      const fire=()=>fns.forEach(f=>f());
+      unsubs.push(onValue(ref(db,base+'/players'),s=>{players=s.val()||{};fire()},e=>errs.forEach(f=>f(e))));
+      unsubs.push(onValue(ref(db,base+'/g'),s=>{games=s.val()||{}}));
+      unsubs.push(onValue(tRef,s=>{tNode=s.val()}));
+      const flushG=()=>{gTimer=null;if(!gPending)return;const g=gPending;gPending=null;gLast=Date.now();set(gRef,g).catch(()=>{})};
+      return{
+        peers(){return Object.entries(players).filter(([,p])=>p&&typeof p==='object').map(([id,p])=>{const g=games[id]&&typeof games[id]==='object'?games[id]:undefined;
+          return{peer:id,sameTab:id===uid,presence:{...p,g,T:tNode},updatedAt:g&&typeof g.t==='number'?g.t-offset:Date.now()}})},
+        presence(p){const {g,T,...rest}=p,ps=[];
+          if(Object.keys(rest).length)ps.push(update(pRef,rest));
+          if(T!==undefined)ps.push(set(tRef,T));
+          if(g){gPending={...g,t:now()};if(!gTimer)gTimer=setTimeout(flushG,Math.max(0,40-(Date.now()-gLast)))}
+          return Promise.all(ps)},
+        onPeers(fn,err){fns.push(fn);if(err)errs.push(err);setTimeout(fn,0);return()=>{}},
+        async leave(){unsubs.forEach(u=>u());clearTimeout(gTimer);fns=[];errs=[];
+          try{await onDisconnect(pRef).cancel();await onDisconnect(gRef).cancel();await remove(pRef);await remove(gRef)}catch(e){}}
+      }}
+  }
+}
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const W=800,H=500,PH=90,PW=12,PX=26,R=8;
+const COLORS=['#ff5a5f','#ffb400','#00a05a','#0a5cff','#b45cff','#ff7a1a','#00b3c7','#e84393'];
+const CODE_RE=/^pong-[a-z2-9]{4}$/;
+let room=null,sess=null,code='',joinedAt=0,creator=false,ready=false,T=null,lastT=null,mode='home';
+let pad=H/2,sim=null,practice=null,watch=null,lastRender='',actx=null;
+const gone={};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const r1=v=>Math.round(v*10)/10;
+const nameOf=()=>($('#name').value.trim()||'Player').slice(0,16);
+try{$('#name').value=localStorage.getItem('pong-name')||''}catch(e){}
+const hc=location.hash.slice(1);if(CODE_RE.test(hc))$('#code').value=hc.slice(5).toUpperCase();
+
+function show(id){if(mode===id)return;for(const s of document.querySelectorAll('.screen'))s.hidden=s.id!==id;mode=id;lastRender=''}
+function blip(f){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.setValueAtTime(.08,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+.08);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.09)}catch(e){}}
+
+/* ---------- physics (shared by practice, attract and the match owner) ---------- */
+function serve(s,dir){const a=(Math.random()-.5)*.8,sp=360;s.x=W/2;s.y=H/2;s.vx=dir*Math.cos(a)*sp;s.vy=Math.sin(a)*sp;s.cd=1}
+function newSim(mid,a,b,pts){const s={mid,a,b,pts,s:[0,0],w:null};serve(s,Math.random()<.5?1:-1);s.cd=3;return s}
+function hit(s,p,dir,x,snd){const off=clamp((s.y-p)/(PH/2),-1,1),sp=Math.min(Math.hypot(s.vx,s.vy)*1.07,1000),ang=off*1.05;s.vx=dir*Math.cos(ang)*sp;s.vy=Math.sin(ang)*sp;s.x=x;if(snd)blip(520+off*90)}
+function step(s,pA,pB,dt,snd){
+  if(s.w)return;if(s.cd>0){s.cd=Math.max(0,s.cd-dt);return}
+  const px=s.x;s.x+=s.vx*dt;s.y+=s.vy*dt;
+  if(s.y<R){s.y=R;s.vy=Math.abs(s.vy)}if(s.y>H-R){s.y=H-R;s.vy=-Math.abs(s.vy)}
+  const lf=PX+PW,rf=W-PX-PW;
+  if(s.vx<0&&px-R>=lf&&s.x-R<lf&&Math.abs(s.y-pA)<=PH/2+R)hit(s,pA,1,lf+R,snd);
+  else if(s.vx>0&&px+R<=rf&&s.x+R>rf&&Math.abs(s.y-pB)<=PH/2+R)hit(s,pB,-1,rf-R,snd);
+  if(s.x<-R*3){s.s[1]++;if(snd)blip(180);serve(s,-1)}else if(s.x>W+R*3){s.s[0]++;if(snd)blip(880);serve(s,1)}
+  if(s.s[0]>=s.pts)s.w=s.a;else if(s.s[1]>=s.pts)s.w=s.b;
+}
+function cpu(s,p,dt,side,skill){const tgt=(side?s.vx>0:s.vx<0)?s.y:H/2;return clamp(p+clamp(tgt-p,-skill*dt,skill*dt),PH/2,H-PH/2)}
+
+/* ---------- drawing ---------- */
+function fit(c){const d=devicePixelRatio||1;if(c.width!==W*d){c.width=W*d;c.height=H*d}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return x}
+function bat(x,X,y,col){x.fillStyle='rgba(0,0,0,.25)';x.beginPath();x.roundRect(X+3,y-PH/2+4,PW,PH,6);x.fill();x.fillStyle=col;x.beginPath();x.roundRect(X,y-PH/2,PW,PH,6);x.fill()}
+function draw(c,v){
+  const x=fit(c);x.fillStyle='#1d4fa8';x.fillRect(0,0,W,H);
+  x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=4;x.strokeRect(6,6,W-12,H-12);
+  x.lineWidth=2;x.beginPath();x.moveTo(6,H/2);x.lineTo(W-6,H/2);x.stroke();
+  x.fillStyle='rgba(255,255,255,.85)';x.fillRect(W/2-2,0,4,H);
+  x.font='800 120px Rubik,system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='rgba(255,255,255,.14)';
+  if(v.score){x.fillText(v.score[0],W/4,H/2);x.fillText(v.score[1],W*3/4,H/2)}
+  x.font='600 18px Rubik,system-ui';x.fillStyle='rgba(255,255,255,.85)';
+  if(v.ln)x.fillText(v.ln,W/4,32);if(v.rn)x.fillText(v.rn,W*3/4,32);
+  bat(x,PX,v.lp,'#e8343a');bat(x,W-PX-PW,v.rp,'#111');
+  if(v.ball){const[bx,by]=v.ball;x.fillStyle='rgba(0,0,0,.25)';x.beginPath();x.arc(bx+3,by+4,R,0,7);x.fill();x.fillStyle='#ff7a1a';x.beginPath();x.arc(bx,by,R,0,7);x.fill();x.fillStyle='rgba(255,255,255,.6)';x.beginPath();x.arc(bx-2.5,by-2.5,2.5,0,7);x.fill()}
+  if(v.msg||v.cd>0){x.fillStyle='rgba(8,16,36,.55)';x.fillRect(0,H/2-50,W,100);x.fillStyle='#fff';x.font='800 40px Rubik,system-ui';x.fillText(v.msg||Math.ceil(v.cd),W/2,H/2+2)}
+}
+
+/* ---------- input ---------- */
+function track(e){const c=$('#cv');if(mode!=='game')return;const r=c.getBoundingClientRect();if(!r.height)return;pad=clamp((e.clientY-r.top)/r.height*H,PH/2,H-PH/2)}
+addEventListener('pointermove',track);$('#cv').addEventListener('pointerdown',track);
+
+/* ---------- attract + practice ---------- */
+const demo=newSim('demo','l','r',99);demo.cd=.5;let dl=H/2,dr=H/2;
+function startPractice(){practice={s:newSim('p','you','cpu',+$('#pts').value||5),cp:H/2};show('game');$('#bracket').innerHTML='';$('#champ').innerHTML='';$('#roundlbl').textContent='Practice';}
+$('#practice').onclick=()=>{blip(1);startPractice()};
+
+/* ---------- sessions ---------- */
+const peersS=()=>sess?sess.peers():[];
+const byPeer=()=>{const o={};for(const p of peersS())o[p.peer]=p;return o};
+const myPeer=()=>{const p=peersS().find(p=>p.sameTab);return p?p.peer:null};
+function hostPeer(){let h=null;const k=p=>[p.presence.cr?0:1,p.presence.j];
+  for(const p of peersS()){if(typeof p.presence.j!=='number')continue;if(!h){h=p;continue}const a=k(p),b=k(h);if(a[0]<b[0]||(a[0]===b[0]&&(a[1]<b[1]||(a[1]===b[1]&&p.peer<h.peer))))h=p}return h}
+const isHost=()=>{const h=hostPeer();return !!(h&&h.sameTab)};
+const validT=t=>t&&typeof t==='object'&&(t.st==='lobby'||(Array.isArray(t.rounds)&&t.rounds.length&&t.names&&typeof t.names==='object'));
+function syncT(){const h=hostPeer();if(!h)return;
+  if(h.sameTab){if(!T&&lastT){T=lastT;publishT()}}
+  else{const t=h.presence.T;if(validT(t)){T=t;lastT=t}else if(lastT)T=lastT}}
+function publishT(){if(sess)sess.presence({T}).catch(()=>{})}
+function lobbyAd(){if(!room)return;room.presence(sess&&isHost()?{sess:code,n:nameOf(),cnt:peersS().length,st:T?T.st:'lobby'}:{sess:null}).catch(()=>{})}
+
+async function joinSession(c,cr){
+  if(!room)return;const nm=nameOf();try{localStorage.setItem('pong-name',nm)}catch(e){}
+  if(sess){try{await sess.leave()}catch(e){}}
+  try{sess=await room.join(c)}catch(e){netMsg('Could not join that session ('+(e.code||'error')+'). Try again in a moment.');return}
+  code=c;creator=cr;joinedAt=Date.now();ready=false;T=null;lastT=null;sim=null;watch=null;practice=null;
+  sess.presence({n:nm,j:joinedAt,cr:cr||null,rd:false,c:COLORS[Math.floor(Math.random()*COLORS.length)]}).catch(()=>{});
+  sess.onPeers(()=>{lastRender=''},()=>{netMsg('Lost the connection to the session.');leave()});
+  $('#lcode').textContent=c.slice(5).toUpperCase();try{location.hash=c}catch(e){}
+  show('lobby');lobbyAd();
+}
+async function leave(){if(sess){try{await sess.leave()}catch(e){}}sess=null;T=null;lastT=null;practice=null;sim=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}lobbyAd();show('home')}
+$('#leave1').onclick=leave;$('#leave2').onclick=()=>{if(practice){practice=null;show('home')}else leave()};
+$('#create').onclick=()=>{blip(1);let c='pong-';for(let i=0;i<4;i++)c+='abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random()*31)];joinSession(c,true)};
+$('#join').onclick=()=>{blip(1);const c='pong-'+$('#code').value.trim().toLowerCase();if(CODE_RE.test(c))joinSession(c,false);else netMsg('Codes are 4 letters or numbers, like K7PM.')};
+$('#code').onkeydown=e=>{if(e.key==='Enter')$('#join').click()};
+$('#ready').onclick=()=>{ready=!ready;sess&&sess.presence({rd:ready,n:nameOf()}).catch(()=>{});lastRender=''};
+function netMsg(t){const n=$('#netmsg');n.textContent=t;n.hidden=!t}
+
+/* ---------- tournament (host) ---------- */
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function pair(ids){const ms=[];for(let i=0;i<ids.length;i+=2)ms.push(ids[i+1]?{a:ids[i],b:ids[i+1],w:null,s:[0,0]}:{a:ids[i],b:null,w:ids[i],s:[0,0],bye:1});return ms}
+$('#start').onclick=()=>{const ps=peersS().filter(p=>p.presence.rd&&typeof p.presence.n==='string').slice(0,16);if(ps.length<2)return;
+  const names={};for(const p of ps)names[p.peer]=String(p.presence.n).slice(0,16);
+  T={v:(T&&T.v||0)+1,st:'play',pts:clamp(+$('#pts').value||5,1,21),names,n:ps.length,rounds:[pair(shuffle(ps.map(p=>p.peer)))],r:0,champ:null};publishT();lobbyAd()};
+function goneFor(id,p){if(!id)return true;if(p){delete gone[id];return false}gone[id]=gone[id]||Date.now();return Date.now()-gone[id]>5000}
+function hostTick(){
+  if(!sess||!isHost())return;syncT();lobbyAd();
+  if(!T||T.st!=='play')return;const by=byPeer(),rd=T.rounds[T.r];let ch=false;
+  rd.forEach((m,i)=>{if(m.w)return;const mid=T.r+'-'+i,A=by[m.a],B=by[m.b],g=A&&A.presence.g;
+    if(g&&g.m===mid&&Array.isArray(g.s)){const s=[g.s[0]|0,g.s[1]|0];if(s[0]!==m.s[0]||s[1]!==m.s[1]){m.s=s;ch=true}if(g.w===m.a||g.w===m.b){m.w=g.w;ch=true}}
+    if(!m.w){const ag=goneFor(m.a,A),bg=goneFor(m.b,B);if(ag||bg){m.w=ag&&!bg?m.b:m.a;m.f=1;ch=true}}});
+  if(rd.every(m=>m.w)){const ws=rd.map(m=>m.w);if(ws.length===1){T.st='done';T.champ=ws[0]}else{T.rounds.push(pair(ws));T.r++}ch=true}
+  if(ch){T.v++;publishT()}
+}
+setInterval(()=>{if(sess){syncT();hostTick()}},250);
+
+/* ---------- match play (each frame) ---------- */
+function myMatch(){const me=myPeer();if(!T||T.st!=='play'||!me)return null;const rd=T.rounds[T.r]||[];const i=rd.findIndex(m=>m.a===me||m.b===me);return i<0?null:{m:rd[i],mid:T.r+'-'+i,side:rd[i].a===me?0:1}}
+function ext(b,e){let x=b[0]+b[2]*e,y=b[1]+b[3]*e;const lo=R,sp=H-2*R;let k=(y-lo)%(2*sp);if(k<0)k+=2*sp;y=k<=sp?lo+k:lo+2*sp-k;
+  if(b[0]>=PX+PW+R&&b[0]<=W-PX-PW-R)x=clamp(x,PX+PW+R,W-PX-PW-R);return[x,y]}
+const nm=id=>T&&T.names&&typeof T.names[id]==='string'?T.names[id]:'Player';
+function view(A,B,flip){ // A = match owner's presence peer, B = other
+  const ga=A&&A.presence.g,gb=B&&B.presence.g,v={lp:H/2,rp:H/2};
+  if(ga&&Array.isArray(ga.b)&&ga.b.length===4){const e=ga.cd>0?0:Math.min(.25,(Date.now()-A.updatedAt)/1000);v.ball=ext(ga.b.map(Number),Math.max(0,e));v.cd=+ga.cd||0;v.score=[ga.s?.[0]|0,ga.s?.[1]|0];v.lp=+ga.p||H/2}
+  if(gb&&typeof gb.p==='number')v.rp=gb.p;
+  if(flip){if(v.ball)v.ball=[W-v.ball[0],v.ball[1]];if(v.score)v.score=[v.score[1],v.score[0]];[v.lp,v.rp]=[v.rp,v.lp]}
+  return v}
+function playNet(dt){
+  const mm=myMatch(),by=byPeer();let v={lp:pad,rp:H/2},st='';
+  if(T&&T.st==='done'){st='🏆 '+nm(T.champ)+' wins the cup!'}
+  else if(mm&&!mm.m.w){
+    const oppId=mm.side?mm.m.a:mm.m.b,opp=by[oppId];
+    if(mm.side===0){
+      if(!sim||sim.mid!==mm.mid)sim=newSim(mm.mid,mm.m.a,mm.m.b,T.pts);
+      const gb=opp&&opp.presence.g,on=gb&&gb.m===mm.mid,pB=on&&typeof gb.p==='number'?clamp(gb.p,PH/2,H-PH/2):H/2;
+      if(on)step(sim,pad,pB,dt,true);
+      sess.presence({g:{m:mm.mid,p:r1(pad),b:[r1(sim.x),r1(sim.y),r1(sim.vx),r1(sim.vy)],s:sim.s,cd:r1(sim.cd),w:sim.w}}).catch(()=>{});
+      v={lp:pad,rp:pB,ball:[sim.x,sim.y],score:sim.s,cd:on?sim.cd:0,msg:on?(sim.w?(sim.w===mm.m.a?'You win!':'You lose'):''):'Waiting for opponent…'};
+    }else{
+      sess.presence({g:{m:mm.mid,p:r1(pad)}}).catch(()=>{});
+      const ga=opp&&opp.presence.g;
+      if(ga&&ga.m===mm.mid){v=view(opp,null,true);v.lp=pad;v.rp=clamp(+ga.p||H/2,PH/2,H-PH/2);if(ga.w)v.msg=ga.w===mm.m.b?'You win!':'You lose'}else v.msg='Waiting for opponent…';
+    }
+    v.ln=nameOf()+' (you)';v.rn=nm(oppId);st='You vs '+nm(oppId)+' · first to '+T.pts;
+  }else if(T&&T.st==='play'){
+    const rd=T.rounds[T.r];if(!watch||!rd[watch.i]||rd[watch.i].w||watch.r!==T.r){const i=rd.findIndex(m=>!m.w&&m.b);watch=i<0?null:{r:T.r,i}}
+    if(mm&&mm.m.bye)st='You have a bye this round. Sit tight.';else if(mm&&mm.m.w===myPeer())st='You won your match! Waiting for the others…';else if(mm)st='Knocked out. Grab a seat and watch.';else st=T.names&&T.names[myPeer()]?'Knocked out. Grab a seat and watch.':'Watching the tournament';
+    if(watch){const m=rd[watch.i];v=view(by[m.a],by[m.b],false);v.ln=nm(m.a);v.rn=nm(m.b);st+=' · Now showing '+nm(m.a)+' vs '+nm(m.b)}else v.msg='Next round coming up…';
+  }
+  if(!mm||mm.side!==0)sim=null;
+  return{v,st}}
+function playPractice(dt){const p=practice;p.cp=cpu(p.s,p.cp,dt,1,300);step(p.s,pad,p.cp,dt,true);
+  return{v:{lp:pad,rp:p.cp,ball:[p.s.x,p.s.y],score:p.s.s,cd:p.s.cd,ln:'You',rn:'CPU',msg:p.s.w?(p.s.w==='you'?'You win! Click to replay':'CPU wins. Click to replay'):''},st:'Practice vs CPU · first to '+p.s.pts}}
+$('#cv').addEventListener('click',()=>{if(practice&&practice.s.w)startPractice()});
+
+/* ---------- screens ---------- */
+function render(){
+  if(mode==='home'){const ps=room?room.peers():[],seen={};let h='';
+    for(const p of ps){const c=p.presence.sess;if(typeof c!=='string'||!CODE_RE.test(c)||seen[c]||(sess&&c===code))continue;seen[c]=1;
+      h+=`<div class="sess"><div><b>${esc(String(p.presence.n||'Someone').slice(0,16))}'s table</b><div class="small mute">${(+p.presence.cnt|0)} in session · ${p.presence.st==='play'?'tournament on (join to watch)':p.presence.st==='done'?'finished':'in the lobby'}</div></div><button class="ghost" data-c="${esc(c)}">Join</button></div>`}
+    const k=h||'none';if(k!==lastRender){lastRender=k;$('#sessions').innerHTML=h||'<p class="mute">No sessions open yet. Create one and it shows up here for everyone.</p>'}return}
+  if(!sess)return;
+  if(T&&(T.st==='play'||T.st==='done'))show('game');else if(mode==='game'&&!practice)show('lobby');
+  const host=isHost(),ps=peersS(),hp=hostPeer();
+  if(mode==='lobby'){const k=JSON.stringify(ps.map(p=>[p.peer,p.presence.n,p.presence.rd,p.presence.c]))+host+(hp&&hp.peer);if(k===lastRender)return;lastRender=k;
+    $('#players').innerHTML=ps.filter(p=>typeof p.presence.j==='number').map(p=>`<div class="pl"><span class="dot" style="background:${/^#[0-9a-f]{6}$/i.test(p.presence.c)?p.presence.c:'#888'}"></span><span>${esc(String(p.presence.n||'Player').slice(0,16))}</span>${p.sameTab?'<span class="tag">you</span>':''}${hp&&p.peer===hp.peer?'<span class="tag">host</span>':''}<span class="pill ${p.presence.rd?'on':''}">${p.presence.rd?'Ready':'Not ready'}</span></div>`).join('')||'<p class="mute">Connecting…</p>';
+    const n=ps.filter(p=>p.presence.rd).length;$('#pcount').textContent=`Players (${ps.length})`;
+    $('#ready').textContent=ready?'Not ready after all':"I'm ready";$('#ready').className=ready?'ghost':'';
+    $('#hostbox').hidden=!host;$('#waithost').hidden=host;$('#start').disabled=n<2;$('#starthint').textContent=n<2?'You need at least 2 ready players.':`${n} players will be drawn into the bracket${n>16?' (first 16)':''}.`;return}
+  if(mode==='game'&&!practice&&T){const k=T.v+'|'+(watch&&watch.i)+'|'+host;if(k===lastRender)return;lastRender=k;
+    const total=Math.max(1,Math.ceil(Math.log2(T.n||2))),label=i=>{const left=total-i;return left===1?'Final':left===2?'Semi-finals':left===3?'Quarter-finals':'Round '+(i+1)};
+    $('#roundlbl').textContent=T.st==='done'?'Tournament over':label(T.r)+` · round ${T.r+1} of ${total}`;
+    let h='';for(let i=0;i<total;i++){const rd=T.rounds[i];h+=`<div class="rd"><h3>${label(i)}</h3>`;
+      if(!rd)h+='<div class="m mute">To be decided</div>';else rd.forEach((m,j)=>{const live=i===T.r&&!m.w&&T.st==='play',row=(id,s)=>id?`<div class="${m.w?(m.w===id?'w':'x'):''}"><span>${esc(nm(id))}</span><span>${m.bye?'bye':s}</span></div>`:'';
+        h+=`<button class="m ${live?'live':''} ${watch&&i===T.r&&watch.i===j?'watch':''}" data-w="${i}-${j}">${row(m.a,m.s[0])}${row(m.b,m.s[1])}${m.f?'<div class="small mute">forfeit</div>':''}</button>`});
+      h+='</div>'}
+    $('#bracket').innerHTML=h;
+    $('#champ').innerHTML=T.st==='done'?`<div class="champ">Champion<b>🏆 ${esc(nm(T.champ))}</b>${host?'<button class="ghost" id="again" style="margin-top:12px;border-color:#2a1300;color:#2a1300">Back to lobby for another</button>':''}</div>`:'';}
+}
+document.addEventListener('click',e=>{const j=e.target.closest('[data-c]');if(j)joinSession(j.dataset.c,false);
+  const w=e.target.closest('[data-w]');if(w&&T){const[r,i]=w.dataset.w.split('-').map(Number);if(r===T.r)watch={r,i};lastRender=''}
+  if(e.target.id==='again'&&isHost()){T={v:(T.v||0)+1,st:'lobby'};lastT=T;publishT();lobbyAd()}});
+
+let last=0;
+function frame(t){const dt=Math.min(.05,(t-(last||t))/1000);last=t;
+  try{
+    if(mode==='home'){dl=cpu(demo,dl,dt,0,260);dr=cpu(demo,dr,dt,1,260);step(demo,dl,dr,dt,false);if(demo.s[0]+demo.s[1]>9)demo.s=[0,0];draw($('#attract'),{lp:dl,rp:dr,ball:[demo.x,demo.y],score:demo.s,cd:0})}
+    else if(mode==='game'){const o=practice?playPractice(dt):playNet(dt);draw($('#cv'),o.v);if($('#status').textContent!==o.st)$('#status').textContent=o.st}
+    render();
+  }catch(e){console.error(e)}
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+/* ---------- connect ---------- */
+$('#copy').onclick=async()=>{const u=location.origin+location.pathname+'#'+code;try{await navigator.clipboard.writeText(u);$('#copy').textContent='Link copied'}catch(e){$('#copy').textContent=u}setTimeout(()=>$('#copy').textContent='Copy invite link',2500)};
+(async()=>{
+  try{room=await connectFirebase()}catch(e){room=null;
+    netMsg(e.message==='config'?'Multiplayer is off until the Firebase config is added (see README). Practice vs CPU works now.':'Couldn’t connect to multiplayer ('+(e.code||e.message)+'). Check Anonymous sign-in and Realtime Database are switched on in Firebase.');
+    $('#create').disabled=$('#join').disabled=true;return}
+  room.onPeers(()=>{if(mode==='home')lastRender='x'});
+})();
+}
+</script>
+</body></html>
