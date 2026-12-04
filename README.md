@@ -9,7 +9,7 @@ It's a single static page (`public/index.html`) using **Firebase Hosting**, **Fi
 1. In the [Firebase console](https://console.firebase.google.com), create a project.
 2. **Build → Realtime Database → Create database.** Pick a location and start in **locked mode** (the rules in this repo replace the defaults on deploy).
 3. **Build → Authentication → Get started → Sign-in method → Anonymous → Enable.**
-4. **Project settings → Your apps → Add app → Web (`</>`).** Copy the config object into `public/firebase-config.js`. Check it includes `databaseURL`.
+4. **Project settings → Your apps → Add app → Web (`</>`).** Register a web app. You don't need to copy the config anywhere (see below).
 
 ## Deploy
 
@@ -22,13 +22,20 @@ firebase deploy           # deploys hosting + database rules
 
 Your game will be at `https://<project-id>.web.app`.
 
+## Configuration
+
+No Firebase config is stored in this repo. The page loads it at runtime from `/__/firebase/init.json`, a reserved URL that Firebase Hosting serves for whichever project the site is deployed to. So:
+
+- Deploying to a different project (for example a staging one with `firebase use staging`) picks up that project's config automatically.
+- If the database was created after the web app, check that `databaseURL` appears at `https://<project-id>.web.app/__/firebase/init.json`.
+
 ## Run locally
 
 ```bash
-firebase serve --only hosting   # or: npx serve public
+firebase serve --only hosting
 ```
 
-Practice mode works without any config. Multiplayer needs `firebase-config.js` filled in.
+Use `firebase serve` rather than a plain static server, because it also serves `/__/firebase/init.json` for your selected project. Practice mode works anywhere, with no config.
 
 ## How it works
 
