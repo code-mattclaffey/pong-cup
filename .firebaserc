@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "prod": "pong-cup",
+    "default": "pong-cup"
+  },
+  "targets": {},
+  "etags": {}
+}
