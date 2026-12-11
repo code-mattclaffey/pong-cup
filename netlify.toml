@@ -1,0 +1,8 @@
+[build]
+  publish = "public"
+  command = "node scripts/write-firebase-config.mjs"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"

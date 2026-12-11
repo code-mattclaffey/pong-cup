@@ -125,8 +125,8 @@ const SDK='https://www.gstatic.com/firebasejs/13.4.0/';
    sessions/{code}/g/{uid}       live bat/ball state, ~25 writes a second while playing
    sessions/{code}/T             tournament bracket (written by the host) */
 async function connectFirebase(){
-  // Firebase Hosting serves the project's web config at this reserved URL, so none is kept in the repo.
-  let firebaseConfig=null;try{const r=await fetch('/__/firebase/init.json',{cache:'no-store'});if(r.ok)firebaseConfig=await r.json()}catch(e){}
+  // Firebase Hosting serves it at /__/firebase/init.json; other hosts (e.g. Netlify) get firebase-config.json written from env vars at build time.
+  let firebaseConfig=null;for(const u of['/__/firebase/init.json','/firebase-config.json']){try{const r=await fetch(u,{cache:'no-store'});if(r.ok){const c=await r.json();if(c&&c.databaseURL){firebaseConfig=c;break}}}catch(e){}}
   if(!firebaseConfig||!firebaseConfig.databaseURL)throw new Error('config');
   const [{initializeApp},{getAuth,signInAnonymously,setPersistence,browserSessionPersistence},{getDatabase,ref,set,update,remove,onValue,onDisconnect}]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(SDK+f)));
   const app=initializeApp(firebaseConfig),auth=getAuth(app);
@@ -440,7 +440,7 @@ requestAnimationFrame(frame);
 $('#copy').onclick=async()=>{const u=location.origin+location.pathname+'#'+code;try{await navigator.clipboard.writeText(u);$('#copy').textContent='Link copied'}catch(e){$('#copy').textContent=u}setTimeout(()=>$('#copy').textContent='Copy invite link',2500)};
 (async()=>{
   try{room=await connectFirebase()}catch(e){room=null;
-    netMsg(e.message==='config'?'Multiplayer needs Firebase Hosting (deploy with firebase deploy, or run firebase serve locally). Practice vs CPU works now.':'Couldn’t connect to multiplayer ('+(e.code||e.message)+'). Check Anonymous sign-in and Realtime Database are switched on in Firebase.');
+    netMsg(e.message==='config'?'Multiplayer isn’t configured on this site yet (see the README). Practice vs CPU works now.':'Couldn’t connect to multiplayer ('+(e.code||e.message)+'). Check Anonymous sign-in and Realtime Database are switched on in Firebase.');
     $('#create').disabled=$('#join').disabled=true;return}
   room.onPeers(()=>{if(mode==='home')lastRender='x'});
 })();
