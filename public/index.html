@@ -50,6 +50,8 @@ canvas{display:block;width:100%;aspect-ratio:8/5;border-radius:14px;touch-action
       <h2>Play</h2>
       <label for="name" class="small mute">Your name</label>
       <div class="row" style="margin:4px 0 14px"><input id="name" maxlength="16" placeholder="e.g. Matt" style="flex:1"></div>
+      <label for="hmode" class="small mute">Game</label>
+      <div class="row" style="margin:4px 0 14px"><select id="hmode" style="flex:1"><option value="pong">Ping pong</option><option value="padel">Padel (singles)</option></select></div>
       <div class="row" style="margin-bottom:14px"><button id="create">Create session</button><button id="practice" class="ghost">Practise vs CPU</button></div>
       <label for="code" class="small mute">Got a code?</label>
       <div class="row" style="margin-top:4px"><input id="code" maxlength="4" placeholder="ABCD" style="flex:1;text-transform:uppercase;letter-spacing:.1em"><button id="join" class="ghost">Join</button></div>
@@ -82,8 +84,10 @@ canvas{display:block;width:100%;aspect-ratio:8/5;border-radius:14px;touch-action
       <p class="mute">Everyone who is ready gets drawn into the bracket. Anyone who isn't ready can watch.</p>
       <div class="row" style="margin-bottom:16px"><button id="ready">I'm ready</button></div>
       <div id="hostbox" hidden>
-        <label for="pts" class="small mute">Points to win a match</label>
-        <div class="row" style="margin-top:4px"><select id="pts"><option>3</option><option selected>5</option><option>7</option><option>11</option></select><button id="start" disabled>Start tournament</button></div>
+        <label for="gmode" class="small mute">Game</label>
+        <div class="row" style="margin:4px 0 12px"><select id="gmode"><option value="pong">Ping pong</option><option value="padel">Padel (singles)</option></select></div>
+        <label for="pts" id="lenlbl" class="small mute">Points to win a match</label>
+        <div class="row" style="margin-top:4px"><select id="pts"><option>3</option><option selected>5</option><option>7</option><option>11</option></select><select id="fmt" hidden><option value="1x2">1 set to 2 games</option><option value="1x4" selected>1 set to 4 games</option><option value="1x6">1 set to 6 games</option><option value="2x4">Best of 3 sets to 4 games</option></select><button id="start" disabled>Start tournament</button></div>
         <p class="small mute" id="starthint" style="margin-top:8px">You need at least 2 ready players.</p>
       </div>
       <p class="mute" id="waithost">Waiting for the host to start…</p>
@@ -107,14 +111,13 @@ canvas{display:block;width:100%;aspect-ratio:8/5;border-radius:14px;touch-action
   <div class="gh"><div><p class="small mute" style="margin:0" id="roundlbl"></p><div id="status"></div></div>
     <div class="row"><button class="ghost" id="leave2">Leave</button></div></div>
   <div id="champ"></div>
-  <canvas id="cv" aria-label="Table tennis table. Move your mouse up and down to move your bat."></canvas>
-  <p class="small mute" style="margin-top:8px">Move your mouse (or drag your finger) up and down anywhere on the page to move your bat. You're always the red bat on the left.</p>
+  <canvas id="cv" aria-label="Game court. Move your mouse to move your bat."></canvas>
+  <p class="small mute" style="margin-top:8px" id="help"></p>
   <div class="br" id="bracket"></div>
 </section>
 
 <script type="module">
 const SDK='https://www.gstatic.com/firebasejs/13.4.0/';
-import {firebaseConfig} from './firebase-config.js';
 
 /* Firebase adapter: gives the game a small "room" API.
    lobby/{code}                 open sessions list (written by each session's host)
@@ -122,7 +125,9 @@ import {firebaseConfig} from './firebase-config.js';
    sessions/{code}/g/{uid}       live bat/ball state, ~25 writes a second while playing
    sessions/{code}/T             tournament bracket (written by the host) */
 async function connectFirebase(){
-  if(!firebaseConfig||!firebaseConfig.databaseURL||JSON.stringify(firebaseConfig).includes('YOUR_'))throw new Error('config');
+  // Firebase Hosting serves the project's web config at this reserved URL, so none is kept in the repo.
+  let firebaseConfig=null;try{const r=await fetch('/__/firebase/init.json',{cache:'no-store'});if(r.ok)firebaseConfig=await r.json()}catch(e){}
+  if(!firebaseConfig||!firebaseConfig.databaseURL)throw new Error('config');
   const [{initializeApp},{getAuth,signInAnonymously,setPersistence,browserSessionPersistence},{getDatabase,ref,set,update,remove,onValue,onDisconnect}]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(SDK+f)));
   const app=initializeApp(firebaseConfig),auth=getAuth(app);
   await setPersistence(auth,browserSessionPersistence); // one identity per tab
@@ -132,11 +137,11 @@ async function connectFirebase(){
   let lobby={},adKey='',adRef=null;const lobbyFns=[];
   onValue(ref(db,'lobby'),s=>{lobby=s.val()||{};lobbyFns.forEach(f=>f())},()=>{});
   return{
-    peers(){return Object.entries(lobby).map(([c,v])=>({peer:c,presence:{sess:c,n:v&&v.n,cnt:v&&v.cnt,st:v&&v.st}}))},
+    peers(){return Object.entries(lobby).map(([c,v])=>({peer:c,presence:{sess:c,n:v&&v.n,cnt:v&&v.cnt,st:v&&v.st,md:v&&v.md}}))},
     onPeers(fn){lobbyFns.push(fn);return()=>{}},
     presence(p){
       if(p.sess){const k=JSON.stringify(p);if(k===adKey)return Promise.resolve();adKey=k;adRef=ref(db,'lobby/'+p.sess);
-        onDisconnect(adRef).remove();return set(adRef,{uid,n:String(p.n||'').slice(0,16),cnt:p.cnt|0,st:String(p.st||'lobby'),ts:now()})}
+        onDisconnect(adRef).remove();return set(adRef,{uid,n:String(p.n||'').slice(0,16),cnt:p.cnt|0,st:String(p.st||'lobby'),md:p.md==='padel'?'padel':'pong',ts:now()})}
       if(adRef){const r=adRef;adRef=null;adKey='';onDisconnect(r).cancel();return remove(r)}
       return Promise.resolve()},
     async join(code){
@@ -169,7 +174,7 @@ const W=800,H=500,PH=90,PW=12,PX=26,R=8;
 const COLORS=['#ff5a5f','#ffb400','#00a05a','#0a5cff','#b45cff','#ff7a1a','#00b3c7','#e84393'];
 const CODE_RE=/^pong-[a-z2-9]{4}$/;
 let room=null,sess=null,code='',joinedAt=0,creator=false,ready=false,T=null,lastT=null,mode='home';
-let pad=H/2,sim=null,practice=null,watch=null,lastRender='',actx=null;
+let pad=H/2,padX=W*.2,sim=null,practice=null,watch=null,lastRender='',actx=null;
 const gone={};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const r1=v=>Math.round(v*10)/10;
@@ -196,10 +201,46 @@ function step(s,pA,pB,dt,snd){
 }
 function cpu(s,p,dt,side,skill){const tgt=(side?s.vx>0:s.vx<0)?s.y:H/2;return clamp(p+clamp(tgt-p,-skill*dt,skill*dt),PH/2,H-PH/2)}
 
+/* ---------- padel (singles): top-down court, glass walls, padel scoring ---------- */
+const WALL=10,BR=24,NETX=W/2,SVC=(W/2-WALL)*.695,BXMIN=WALL+BR+6,BXMAX=NETX-BR-8,BYMIN=WALL+BR,BYMAX=H-WALL-BR;
+const FMTS={'1x2':'1 set to 2 games','1x4':'1 set to 4 games','1x6':'1 set to 6 games','2x4':'best of 3 sets to 4 games'};
+const fmtOf=f=>FMTS[f]?f:'1x4',PTS=['0','15','30','40'];
+function clampBat(b,side){const y=clamp(+b.y||H/2,BYMIN,BYMAX),x=+b.x||(side?W*.8:W*.2);return side?{x:clamp(x,W-BXMAX,W-BXMIN),y}:{x:clamp(x,BXMIN,BXMAX),y}}
+function padelServe(s){ // underarm diagonal serve, alternating sides each point
+  const left=s.srv===0,deuce=(s.p[0]+s.p[1])%2===0,tx=left?W*.8:W*.2,ty=deuce?H*.3:H*.7;
+  s.x=left?W*.2:W*.8;s.y=deuce?H*.72:H*.28;const d=Math.hypot(tx-s.x,ty-s.y);s.vx=(tx-s.x)/d*300;s.vy=(ty-s.y)/d*300;s.last=s.srv;s.walls=0;s.cd=.9}
+function newPadel(mid,a,b,fmt){const[S,G]=fmtOf(fmt).split('x').map(Number);const s={kind:'padel',mid,a,b,S,G,p:[0,0],g:[0,0],t:[0,0],s:[0,0],srv:Math.random()<.5?0:1,w:null};padelServe(s);s.cd=3;return s}
+function padelPoint(s,w,snd){const l=1-w;if(snd)blip(w===0?880:180);
+  if(s.p[w]>=3){s.p=[0,0];s.g[w]++;s.srv=1-s.srv; // a point won at 40 takes the game (golden point at 40-40); at G-G one deciding game
+    if(s.g[w]>=s.G&&(s.g[w]-s.g[l]>=2||s.g[w]>s.G)){s.t[w]++;if(s.t[w]>=s.S){s.s=s.S>1?s.t.slice():s.g.slice();s.w=w?s.b:s.a;return}s.g=[0,0]}}
+  else s.p[w]++;
+  s.s=s.S>1?s.t.slice():s.g.slice();padelServe(s)}
+/* Rules (top-down, so no ball height): once your opponent has hit, the ball may come off YOUR back glass
+   once and you can still play it. You lose the point if it hits your back glass a second time, or comes
+   back over the net without you touching it. Side glass is always in play. */
+function stepPadel(s,A,B,dt,snd){
+  if(s.w)return;if(s.cd>0){s.cd=Math.max(0,s.cd-dt);return}
+  const n=Math.ceil(dt/.006),h=dt/n;
+  for(let i=0;i<n;i++){if(s.w||s.cd>0)return;
+    const ox=s.x;s.x+=s.vx*h;s.y+=s.vy*h;
+    if(s.y<WALL+R){s.y=WALL+R;s.vy=Math.abs(s.vy)*.9}else if(s.y>H-WALL-R){s.y=H-WALL-R;s.vy=-Math.abs(s.vy)*.9}
+    for(const side of[0,1]){if(s.last===side)continue;const bt=side?B:A,dx=s.x-bt.x,dy=s.y-bt.y;
+      if(dx*dx+dy*dy<=(BR+R)**2){const dir=side?-1:1,off=clamp(dy/(BR+R),-1,1),sp=clamp(Math.hypot(s.vx,s.vy)*1.06,330,820),ang=off*.9;
+        s.vx=dir*Math.cos(ang)*sp;s.vy=Math.sin(ang)*sp;s.x=bt.x+dir*(BR+R+1);s.last=side;s.walls=0;if(snd)blip(560+off*90)}}
+    if(s.x<WALL+R){s.x=WALL+R;s.vx=Math.abs(s.vx)*.72;s.vy*=.85;if(snd)blip(300);if(s.last!==1||++s.walls>=2){padelPoint(s,1,snd);continue}}
+    else if(s.x>W-WALL-R){s.x=W-WALL-R;s.vx=-Math.abs(s.vx)*.72;s.vy*=.85;if(snd)blip(300);if(s.last!==0||++s.walls>=2){padelPoint(s,0,snd);continue}}
+    if(s.last===1&&ox<NETX&&s.x>=NETX){padelPoint(s,1,snd);continue}
+    if(s.last===0&&ox>NETX&&s.x<=NETX){padelPoint(s,0,snd);continue}
+  }}
+function cpuPadel(s,bt,dt,side,sp){const home={x:side?W*.8:W*.2,y:H/2},coming=s.last!==side&&!s.cd,mine=side?s.x>NETX:s.x<NETX;
+  let tx=home.x,ty=home.y;if(coming){ty=s.y;if(mine)tx=s.x}
+  const st=sp*dt;return clampBat({x:bt.x+clamp(tx-bt.x,-st,st),y:bt.y+clamp(ty-bt.y,-st,st)},side)}
+
 /* ---------- drawing ---------- */
 function fit(c){const d=devicePixelRatio||1;if(c.width!==W*d){c.width=W*d;c.height=H*d}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return x}
 function bat(x,X,y,col){x.fillStyle='rgba(0,0,0,.25)';x.beginPath();x.roundRect(X+3,y-PH/2+4,PW,PH,6);x.fill();x.fillStyle=col;x.beginPath();x.roundRect(X,y-PH/2,PW,PH,6);x.fill()}
 function draw(c,v){
+  if(v.kind==='padel')return drawPadel(c,v);
   const x=fit(c);x.fillStyle='#1d4fa8';x.fillRect(0,0,W,H);
   x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=4;x.strokeRect(6,6,W-12,H-12);
   x.lineWidth=2;x.beginPath();x.moveTo(6,H/2);x.lineTo(W-6,H/2);x.stroke();
@@ -213,13 +254,38 @@ function draw(c,v){
   if(v.msg||v.cd>0){x.fillStyle='rgba(8,16,36,.55)';x.fillRect(0,H/2-50,W,100);x.fillStyle='#fff';x.font='800 40px Rubik,system-ui';x.fillText(v.msg||Math.ceil(v.cd),W/2,H/2+2)}
 }
 
+function racket(x,b,col,dir){x.fillStyle='rgba(0,0,0,.25)';x.beginPath();x.arc(b.x+3,b.y+4,BR,0,7);x.fill();
+  x.fillStyle='#2b2b2b';x.beginPath();x.roundRect(dir>0?b.x-BR-18:b.x+BR-2,b.y-5,20,10,4);x.fill();
+  x.fillStyle=col;x.beginPath();x.arc(b.x,b.y,BR,0,7);x.fill();x.strokeStyle='rgba(255,255,255,.5)';x.lineWidth=2;x.stroke();
+  x.fillStyle='rgba(255,255,255,.35)';for(const[a,r]of[[0,0],[0,10],[2.1,10],[4.2,10],[1,17],[3.1,17],[5.2,17]]){x.beginPath();x.arc(b.x+Math.cos(a)*r,b.y+Math.sin(a)*r,2,0,7);x.fill()}}
+function drawPadel(c,v){
+  const x=fit(c);x.fillStyle='#0d2a4c';x.fillRect(0,0,W,H);x.fillStyle='#2a6fc0';x.fillRect(WALL,WALL,W-2*WALL,H-2*WALL);
+  x.strokeStyle='rgba(190,235,255,.8)';x.lineWidth=4;x.strokeRect(WALL-2,WALL-2,W-2*WALL+4,H-2*WALL+4);
+  x.fillStyle='rgba(190,235,255,.18)';x.fillRect(0,0,WALL,H);x.fillRect(W-WALL,0,WALL,H);
+  x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.moveTo(NETX-SVC,WALL);x.lineTo(NETX-SVC,H-WALL);x.moveTo(NETX+SVC,WALL);x.lineTo(NETX+SVC,H-WALL);x.moveTo(NETX-SVC,H/2);x.lineTo(NETX+SVC,H/2);x.stroke();
+  x.textAlign='center';x.textBaseline='middle';
+  const sc=v.sc;if(sc){const gp=sc.p[0]===3&&sc.p[1]===3;x.font='800 110px Rubik,system-ui';x.fillStyle='rgba(255,255,255,.14)';x.fillText(PTS[sc.p[0]]||'0',W/4,H/2);x.fillText(PTS[sc.p[1]]||'0',W*3/4,H/2);
+    x.font='600 15px Rubik,system-ui';x.fillStyle='rgba(255,255,255,.8)';const sub=i=>'Games '+sc.g[i]+(v.sets>1?' · Sets '+sc.t[i]:'');x.fillText(sub(0),W/4,H-30);x.fillText(sub(1),W*3/4,H-30);
+    if(gp&&!v.msg){x.font='800 16px Rubik,system-ui';x.fillStyle='#ffd23f';x.fillText('GOLDEN POINT',W/2,H-30)}}
+  x.fillStyle='rgba(0,0,0,.3)';x.fillRect(NETX-1,WALL,8,H-2*WALL);x.fillStyle='#eef3f9';x.fillRect(NETX-3,WALL,6,H-2*WALL);x.fillStyle='#1b1b1b';x.fillRect(NETX-6,WALL-6,12,12);x.fillRect(NETX-6,H-WALL-6,12,12);
+  x.font='600 18px Rubik,system-ui';x.fillStyle='rgba(255,255,255,.9)';
+  const nl=(t,X,srv)=>{if(!t)return;x.fillText(t,X,34);if(srv){const w=x.measureText(t).width;x.fillStyle='#e4f43a';x.beginPath();x.arc(X-w/2-14,34,6,0,7);x.fill();x.fillStyle='rgba(255,255,255,.9)'}};
+  nl(v.ln,W/4,sc&&v.srv===0);nl(v.rn,W*3/4,sc&&v.srv===1);
+  racket(x,v.lb,'#e8343a',1);racket(x,v.rb,'#151515',-1);
+  if(v.ball){const[bx,by]=v.ball;x.fillStyle='rgba(0,0,0,.25)';x.beginPath();x.arc(bx+3,by+4,R,0,7);x.fill();x.fillStyle='#e4f43a';x.beginPath();x.arc(bx,by,R,0,7);x.fill();x.strokeStyle='rgba(255,255,255,.7)';x.lineWidth=1.5;x.beginPath();x.arc(bx,by,R-2.5,-.6,1.2);x.stroke()}
+  if(v.msg||v.cd>0){x.fillStyle='rgba(8,16,36,.55)';x.fillRect(0,H/2-50,W,100);x.fillStyle='#fff';x.font='800 40px Rubik,system-ui';x.fillText(v.msg||Math.ceil(v.cd),W/2,H/2+2)}
+}
+
 /* ---------- input ---------- */
-function track(e){const c=$('#cv');if(mode!=='game')return;const r=c.getBoundingClientRect();if(!r.height)return;pad=clamp((e.clientY-r.top)/r.height*H,PH/2,H-PH/2)}
+function track(e){const c=$('#cv');if(mode!=='game')return;const r=c.getBoundingClientRect();if(!r.height)return;const pd=curKind()==='padel';pad=pd?clamp((e.clientY-r.top)/r.height*H,BYMIN,BYMAX):clamp((e.clientY-r.top)/r.height*H,PH/2,H-PH/2);padX=clamp((e.clientX-r.left)/r.width*W,BXMIN,BXMAX)}
+const curKind=()=>practice?practice.kind:(T&&T.mode==='padel'?'padel':'pong');
+const myBat=side=>clampBat(side?{x:W-padX,y:pad}:{x:padX,y:pad},side);
+function setHelp(){const pd=curKind()==='padel',t=pd?'Move your mouse (or finger) anywhere in your half: up and down, in to the net or back to the glass. The ball can come off your back glass once and stay in play. If it hits your glass twice, or comes back over the net without you touching it, you lose the point. At 40–40 it’s golden point.':'Move your mouse (or drag your finger) up and down anywhere on the page to move your bat. You’re always the red bat on the left.';if($('#help').textContent!==t)$('#help').textContent=t}
 addEventListener('pointermove',track);$('#cv').addEventListener('pointerdown',track);
 
 /* ---------- attract + practice ---------- */
-const demo=newSim('demo','l','r',99);demo.cd=.5;let dl=H/2,dr=H/2;
-function startPractice(){practice={s:newSim('p','you','cpu',+$('#pts').value||5),cp:H/2};show('game');$('#bracket').innerHTML='';$('#champ').innerHTML='';$('#roundlbl').textContent='Practice';}
+const demo=newSim('demo','l','r',99);demo.cd=.5;let dl=H/2,dr=H/2,pdemo=null,pdl=null,pdr=null;
+function startPractice(){const kind=$('#hmode').value==='padel'?'padel':'pong';practice=kind==='padel'?{kind,s:newPadel('p','you','cpu','1x4'),cb:{x:W*.8,y:H/2}}:{kind,s:newSim('p','you','cpu',5),cp:H/2};show('game');$('#bracket').innerHTML='';$('#champ').innerHTML='';$('#roundlbl').textContent='Practice';}
 $('#practice').onclick=()=>{blip(1);startPractice()};
 
 /* ---------- sessions ---------- */
@@ -234,7 +300,7 @@ function syncT(){const h=hostPeer();if(!h)return;
   if(h.sameTab){if(!T&&lastT){T=lastT;publishT()}}
   else{const t=h.presence.T;if(validT(t)){T=t;lastT=t}else if(lastT)T=lastT}}
 function publishT(){if(sess)sess.presence({T}).catch(()=>{})}
-function lobbyAd(){if(!room)return;room.presence(sess&&isHost()?{sess:code,n:nameOf(),cnt:peersS().length,st:T?T.st:'lobby'}:{sess:null}).catch(()=>{})}
+function lobbyAd(){if(!room)return;room.presence(sess&&isHost()?{sess:code,n:nameOf(),cnt:peersS().length,st:T?T.st:'lobby',md:$('#gmode').value}:{sess:null}).catch(()=>{})}
 
 async function joinSession(c,cr){
   if(!room)return;const nm=nameOf();try{localStorage.setItem('pong-name',nm)}catch(e){}
@@ -248,7 +314,8 @@ async function joinSession(c,cr){
 }
 async function leave(){if(sess){try{await sess.leave()}catch(e){}}sess=null;T=null;lastT=null;practice=null;sim=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}lobbyAd();show('home')}
 $('#leave1').onclick=leave;$('#leave2').onclick=()=>{if(practice){practice=null;show('home')}else leave()};
-$('#create').onclick=()=>{blip(1);let c='pong-';for(let i=0;i<4;i++)c+='abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random()*31)];joinSession(c,true)};
+$('#gmode').onchange=()=>{const pd=$('#gmode').value==='padel';$('#pts').hidden=pd;$('#fmt').hidden=!pd;$('#lenlbl').textContent=pd?'Match length':'Points to win a match';$('#lenlbl').htmlFor=pd?'fmt':'pts'};
+$('#create').onclick=()=>{blip(1);$('#gmode').value=$('#hmode').value;$('#gmode').onchange();let c='pong-';for(let i=0;i<4;i++)c+='abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random()*31)];joinSession(c,true)};
 $('#join').onclick=()=>{blip(1);const c='pong-'+$('#code').value.trim().toLowerCase();if(CODE_RE.test(c))joinSession(c,false);else netMsg('Codes are 4 letters or numbers, like K7PM.')};
 $('#code').onkeydown=e=>{if(e.key==='Enter')$('#join').click()};
 $('#ready').onclick=()=>{ready=!ready;sess&&sess.presence({rd:ready,n:nameOf()}).catch(()=>{});lastRender=''};
@@ -259,7 +326,7 @@ function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random
 function pair(ids){const ms=[];for(let i=0;i<ids.length;i+=2)ms.push(ids[i+1]?{a:ids[i],b:ids[i+1],w:null,s:[0,0]}:{a:ids[i],b:null,w:ids[i],s:[0,0],bye:1});return ms}
 $('#start').onclick=()=>{const ps=peersS().filter(p=>p.presence.rd&&typeof p.presence.n==='string').slice(0,16);if(ps.length<2)return;
   const names={};for(const p of ps)names[p.peer]=String(p.presence.n).slice(0,16);
-  T={v:(T&&T.v||0)+1,st:'play',pts:clamp(+$('#pts').value||5,1,21),names,n:ps.length,rounds:[pair(shuffle(ps.map(p=>p.peer)))],r:0,champ:null};publishT();lobbyAd()};
+  T={v:(T&&T.v||0)+1,st:'play',mode:$('#gmode').value==='padel'?'padel':'pong',fmt:fmtOf($('#fmt').value),pts:clamp(+$('#pts').value||5,1,21),names,n:ps.length,rounds:[pair(shuffle(ps.map(p=>p.peer)))],r:0,champ:null};publishT();lobbyAd()};
 function goneFor(id,p){if(!id)return true;if(p){delete gone[id];return false}gone[id]=gone[id]||Date.now();return Date.now()-gone[id]>5000}
 function hostTick(){
   if(!sess||!isHost())return;syncT();lobbyAd();
@@ -274,32 +341,48 @@ setInterval(()=>{if(sess){syncT();hostTick()}},250);
 
 /* ---------- match play (each frame) ---------- */
 function myMatch(){const me=myPeer();if(!T||T.st!=='play'||!me)return null;const rd=T.rounds[T.r]||[];const i=rd.findIndex(m=>m.a===me||m.b===me);return i<0?null:{m:rd[i],mid:T.r+'-'+i,side:rd[i].a===me?0:1}}
-function ext(b,e){let x=b[0]+b[2]*e,y=b[1]+b[3]*e;const lo=R,sp=H-2*R;let k=(y-lo)%(2*sp);if(k<0)k+=2*sp;y=k<=sp?lo+k:lo+2*sp-k;
-  if(b[0]>=PX+PW+R&&b[0]<=W-PX-PW-R)x=clamp(x,PX+PW+R,W-PX-PW-R);return[x,y]}
+function ext(b,e,pd){let x=b[0]+b[2]*e,y=b[1]+b[3]*e;const lo=pd?WALL+R:R,sp=H-2*lo;let k=(y-lo)%(2*sp);if(k<0)k+=2*sp;y=k<=sp?lo+k:lo+2*sp-k;
+  if(pd)x=clamp(x,WALL+R,W-WALL-R);else if(b[0]>=PX+PW+R&&b[0]<=W-PX-PW-R)x=clamp(x,PX+PW+R,W-PX-PW-R);return[x,y]}
+const arr2=a=>Array.isArray(a)?[a[0]|0,a[1]|0]:[0,0];
+const desc=()=>T&&T.mode==='padel'?'padel, '+FMTS[fmtOf(T.fmt)]:'first to '+(T?T.pts:5);
 const nm=id=>T&&T.names&&typeof T.names[id]==='string'?T.names[id]:'Player';
 function view(A,B,flip){ // A = match owner's presence peer, B = other
-  const ga=A&&A.presence.g,gb=B&&B.presence.g,v={lp:H/2,rp:H/2};
-  if(ga&&Array.isArray(ga.b)&&ga.b.length===4){const e=ga.cd>0?0:Math.min(.25,(Date.now()-A.updatedAt)/1000);v.ball=ext(ga.b.map(Number),Math.max(0,e));v.cd=+ga.cd||0;v.score=[ga.s?.[0]|0,ga.s?.[1]|0];v.lp=+ga.p||H/2}
-  if(gb&&typeof gb.p==='number')v.rp=gb.p;
-  if(flip){if(v.ball)v.ball=[W-v.ball[0],v.ball[1]];if(v.score)v.score=[v.score[1],v.score[0]];[v.lp,v.rp]=[v.rp,v.lp]}
+  const ga=A&&A.presence.g,gb=B&&B.presence.g,pd=T&&T.mode==='padel';
+  const v=pd?{kind:'padel',lb:{x:W*.2,y:H/2},rb:{x:W*.8,y:H/2},sets:+fmtOf(T.fmt)[0]}:{lp:H/2,rp:H/2};
+  if(ga&&Array.isArray(ga.b)&&ga.b.length===4){const e=ga.cd>0?0:Math.min(.25,(Date.now()-A.updatedAt)/1000);v.ball=ext(ga.b.map(Number),Math.max(0,e),pd);v.cd=+ga.cd||0;
+    if(pd){v.lb=clampBat({x:ga.px,y:ga.p},0);const sc=ga.sc||{};v.sc={p:arr2(sc.p),g:arr2(sc.g),t:arr2(sc.t)};v.srv=ga.srv?1:0}
+    else{v.score=[ga.s?.[0]|0,ga.s?.[1]|0];v.lp=+ga.p||H/2}}
+  if(gb&&typeof gb.p==='number'){if(pd)v.rb=clampBat({x:gb.px,y:gb.p},1);else v.rp=gb.p}
+  if(flip){if(v.ball)v.ball=[W-v.ball[0],v.ball[1]];
+    if(pd){const fl=b=>({x:W-b.x,y:b.y});[v.lb,v.rb]=[fl(v.rb),fl(v.lb)];if(v.sc)for(const k of['p','g','t'])v.sc[k]=[v.sc[k][1],v.sc[k][0]];v.srv=1-v.srv}
+    else{if(v.score)v.score=[v.score[1],v.score[0]];[v.lp,v.rp]=[v.rp,v.lp]}}
   return v}
 function playNet(dt){
-  const mm=myMatch(),by=byPeer();let v={lp:pad,rp:H/2},st='';
+  const mm=myMatch(),by=byPeer();let v=T&&T.mode==='padel'?{kind:'padel',lb:{x:padX,y:pad},rb:{x:W*.8,y:H/2}}:{lp:pad,rp:H/2},st='';
   if(T&&T.st==='done'){st='🏆 '+nm(T.champ)+' wins the cup!'}
   else if(mm&&!mm.m.w){
     const oppId=mm.side?mm.m.a:mm.m.b,opp=by[oppId];
     if(mm.side===0){
-      if(!sim||sim.mid!==mm.mid)sim=newSim(mm.mid,mm.m.a,mm.m.b,T.pts);
-      const gb=opp&&opp.presence.g,on=gb&&gb.m===mm.mid,pB=on&&typeof gb.p==='number'?clamp(gb.p,PH/2,H-PH/2):H/2;
+      const pd=T.mode==='padel';
+      if(!sim||sim.mid!==mm.mid||(sim.kind==='padel')!==pd)sim=pd?newPadel(mm.mid,mm.m.a,mm.m.b,T.fmt):newSim(mm.mid,mm.m.a,mm.m.b,T.pts);
+      const gb=opp&&opp.presence.g,on=gb&&gb.m===mm.mid;
+      if(pd){const bA=myBat(0),bB=on?clampBat({x:gb.px,y:gb.p},1):{x:W*.8,y:H/2};if(on)stepPadel(sim,bA,bB,dt,true);
+        sess.presence({g:{m:mm.mid,p:r1(bA.y),px:r1(bA.x),b:[r1(sim.x),r1(sim.y),r1(sim.vx),r1(sim.vy)],s:sim.s,sc:{p:sim.p,g:sim.g,t:sim.t},srv:sim.srv,cd:r1(sim.cd),w:sim.w}}).catch(()=>{});
+        v={kind:'padel',lb:bA,rb:bB,ball:[sim.x,sim.y],sc:{p:sim.p,g:sim.g,t:sim.t},srv:sim.srv,sets:sim.S,cd:on?sim.cd:0,msg:on?(sim.w?(sim.w===mm.m.a?'You win!':'You lose'):''):'Waiting for opponent…'};
+      }else{
+      const pB=on&&typeof gb.p==='number'?clamp(gb.p,PH/2,H-PH/2):H/2;
       if(on)step(sim,pad,pB,dt,true);
       sess.presence({g:{m:mm.mid,p:r1(pad),b:[r1(sim.x),r1(sim.y),r1(sim.vx),r1(sim.vy)],s:sim.s,cd:r1(sim.cd),w:sim.w}}).catch(()=>{});
       v={lp:pad,rp:pB,ball:[sim.x,sim.y],score:sim.s,cd:on?sim.cd:0,msg:on?(sim.w?(sim.w===mm.m.a?'You win!':'You lose'):''):'Waiting for opponent…'};
+      }
     }else{
-      sess.presence({g:{m:mm.mid,p:r1(pad)}}).catch(()=>{});
+      const pd=T.mode==='padel',bMe=myBat(1);
+      sess.presence({g:pd?{m:mm.mid,p:r1(bMe.y),px:r1(bMe.x)}:{m:mm.mid,p:r1(pad)}}).catch(()=>{});
       const ga=opp&&opp.presence.g;
-      if(ga&&ga.m===mm.mid){v=view(opp,null,true);v.lp=pad;v.rp=clamp(+ga.p||H/2,PH/2,H-PH/2);if(ga.w)v.msg=ga.w===mm.m.b?'You win!':'You lose'}else v.msg='Waiting for opponent…';
+      if(ga&&ga.m===mm.mid){v=view(opp,null,true);if(pd)v.lb={x:W-bMe.x,y:bMe.y};else{v.lp=pad;v.rp=clamp(+ga.p||H/2,PH/2,H-PH/2)}if(ga.w)v.msg=ga.w===mm.m.b?'You win!':'You lose'}
+      else{v=pd?{kind:'padel',lb:{x:W-bMe.x,y:bMe.y},rb:{x:W*.8,y:H/2}}:v;v.msg='Waiting for opponent…'}
     }
-    v.ln=nameOf()+' (you)';v.rn=nm(oppId);st='You vs '+nm(oppId)+' · first to '+T.pts;
+    v.ln=nameOf()+' (you)';v.rn=nm(oppId);st='You vs '+nm(oppId)+' · '+desc();
   }else if(T&&T.st==='play'){
     const rd=T.rounds[T.r];if(!watch||!rd[watch.i]||rd[watch.i].w||watch.r!==T.r){const i=rd.findIndex(m=>!m.w&&m.b);watch=i<0?null:{r:T.r,i}}
     if(mm&&mm.m.bye)st='You have a bye this round. Sit tight.';else if(mm&&mm.m.w===myPeer())st='You won your match! Waiting for the others…';else if(mm)st='Knocked out. Grab a seat and watch.';else st=T.names&&T.names[myPeer()]?'Knocked out. Grab a seat and watch.':'Watching the tournament';
@@ -307,7 +390,10 @@ function playNet(dt){
   }
   if(!mm||mm.side!==0)sim=null;
   return{v,st}}
-function playPractice(dt){const p=practice;p.cp=cpu(p.s,p.cp,dt,1,300);step(p.s,pad,p.cp,dt,true);
+function playPractice(dt){const p=practice;
+  if(p.kind==='padel'){const me=myBat(0);p.cb=cpuPadel(p.s,p.cb,dt,1,290);stepPadel(p.s,me,p.cb,dt,true);
+    return{v:{kind:'padel',lb:me,rb:p.cb,ball:[p.s.x,p.s.y],sc:{p:p.s.p,g:p.s.g,t:p.s.t},srv:p.s.srv,sets:p.s.S,cd:p.s.cd,ln:'You',rn:'CPU',msg:p.s.w?(p.s.w==='you'?'You win! Click to replay':'CPU wins. Click to replay'):''},st:'Padel practice vs CPU · '+FMTS['1x4']}}
+  p.cp=cpu(p.s,p.cp,dt,1,300);step(p.s,pad,p.cp,dt,true);
   return{v:{lp:pad,rp:p.cp,ball:[p.s.x,p.s.y],score:p.s.s,cd:p.s.cd,ln:'You',rn:'CPU',msg:p.s.w?(p.s.w==='you'?'You win! Click to replay':'CPU wins. Click to replay'):''},st:'Practice vs CPU · first to '+p.s.pts}}
 $('#cv').addEventListener('click',()=>{if(practice&&practice.s.w)startPractice()});
 
@@ -315,7 +401,7 @@ $('#cv').addEventListener('click',()=>{if(practice&&practice.s.w)startPractice()
 function render(){
   if(mode==='home'){const ps=room?room.peers():[],seen={};let h='';
     for(const p of ps){const c=p.presence.sess;if(typeof c!=='string'||!CODE_RE.test(c)||seen[c]||(sess&&c===code))continue;seen[c]=1;
-      h+=`<div class="sess"><div><b>${esc(String(p.presence.n||'Someone').slice(0,16))}'s table</b><div class="small mute">${(+p.presence.cnt|0)} in session · ${p.presence.st==='play'?'tournament on (join to watch)':p.presence.st==='done'?'finished':'in the lobby'}</div></div><button class="ghost" data-c="${esc(c)}">Join</button></div>`}
+      h+=`<div class="sess"><div><b>${esc(String(p.presence.n||'Someone').slice(0,16))}'s table</b><div class="small mute">${p.presence.md==='padel'?'Padel':'Ping pong'} · ${(+p.presence.cnt|0)} in session · ${p.presence.st==='play'?'tournament on (join to watch)':p.presence.st==='done'?'finished':'in the lobby'}</div></div><button class="ghost" data-c="${esc(c)}">Join</button></div>`}
     const k=h||'none';if(k!==lastRender){lastRender=k;$('#sessions').innerHTML=h||'<p class="mute">No sessions open yet. Create one and it shows up here for everyone.</p>'}return}
   if(!sess)return;
   if(T&&(T.st==='play'||T.st==='done'))show('game');else if(mode==='game'&&!practice)show('lobby');
@@ -327,7 +413,7 @@ function render(){
     $('#hostbox').hidden=!host;$('#waithost').hidden=host;$('#start').disabled=n<2;$('#starthint').textContent=n<2?'You need at least 2 ready players.':`${n} players will be drawn into the bracket${n>16?' (first 16)':''}.`;return}
   if(mode==='game'&&!practice&&T){const k=T.v+'|'+(watch&&watch.i)+'|'+host;if(k===lastRender)return;lastRender=k;
     const total=Math.max(1,Math.ceil(Math.log2(T.n||2))),label=i=>{const left=total-i;return left===1?'Final':left===2?'Semi-finals':left===3?'Quarter-finals':'Round '+(i+1)};
-    $('#roundlbl').textContent=T.st==='done'?'Tournament over':label(T.r)+` · round ${T.r+1} of ${total}`;
+    $('#roundlbl').textContent=(T.mode==='padel'?'Padel · ':'Ping pong · ')+(T.st==='done'?'Tournament over':label(T.r)+` · round ${T.r+1} of ${total}`);
     let h='';for(let i=0;i<total;i++){const rd=T.rounds[i];h+=`<div class="rd"><h3>${label(i)}</h3>`;
       if(!rd)h+='<div class="m mute">To be decided</div>';else rd.forEach((m,j)=>{const live=i===T.r&&!m.w&&T.st==='play',row=(id,s)=>id?`<div class="${m.w?(m.w===id?'w':'x'):''}"><span>${esc(nm(id))}</span><span>${m.bye?'bye':s}</span></div>`:'';
         h+=`<button class="m ${live?'live':''} ${watch&&i===T.r&&watch.i===j?'watch':''}" data-w="${i}-${j}">${row(m.a,m.s[0])}${row(m.b,m.s[1])}${m.f?'<div class="small mute">forfeit</div>':''}</button>`});
@@ -342,8 +428,9 @@ document.addEventListener('click',e=>{const j=e.target.closest('[data-c]');if(j)
 let last=0;
 function frame(t){const dt=Math.min(.05,(t-(last||t))/1000);last=t;
   try{
-    if(mode==='home'){dl=cpu(demo,dl,dt,0,260);dr=cpu(demo,dr,dt,1,260);step(demo,dl,dr,dt,false);if(demo.s[0]+demo.s[1]>9)demo.s=[0,0];draw($('#attract'),{lp:dl,rp:dr,ball:[demo.x,demo.y],score:demo.s,cd:0})}
-    else if(mode==='game'){const o=practice?playPractice(dt):playNet(dt);draw($('#cv'),o.v);if($('#status').textContent!==o.st)$('#status').textContent=o.st}
+    if(mode==='home'){if($('#hmode').value==='padel'){if(!pdemo||pdemo.w){pdemo=newPadel('d','l','r','2x6');pdemo.cd=.5;pdl={x:W*.2,y:H/2};pdr={x:W*.8,y:H/2}}pdl=cpuPadel(pdemo,pdl,dt,0,320);pdr=cpuPadel(pdemo,pdr,dt,1,320);stepPadel(pdemo,pdl,pdr,dt,false);draw($('#attract'),{kind:'padel',lb:pdl,rb:pdr,ball:[pdemo.x,pdemo.y],sc:{p:pdemo.p,g:pdemo.g,t:pdemo.t},srv:pdemo.srv,cd:0})}
+      else{dl=cpu(demo,dl,dt,0,260);dr=cpu(demo,dr,dt,1,260);step(demo,dl,dr,dt,false);if(demo.s[0]+demo.s[1]>9)demo.s=[0,0];draw($('#attract'),{lp:dl,rp:dr,ball:[demo.x,demo.y],score:demo.s,cd:0})}}
+    else if(mode==='game'){setHelp();const o=practice?playPractice(dt):playNet(dt);draw($('#cv'),o.v);if($('#status').textContent!==o.st)$('#status').textContent=o.st}
     render();
   }catch(e){console.error(e)}
   requestAnimationFrame(frame)}
@@ -353,7 +440,7 @@ requestAnimationFrame(frame);
 $('#copy').onclick=async()=>{const u=location.origin+location.pathname+'#'+code;try{await navigator.clipboard.writeText(u);$('#copy').textContent='Link copied'}catch(e){$('#copy').textContent=u}setTimeout(()=>$('#copy').textContent='Copy invite link',2500)};
 (async()=>{
   try{room=await connectFirebase()}catch(e){room=null;
-    netMsg(e.message==='config'?'Multiplayer is off until the Firebase config is added (see README). Practice vs CPU works now.':'Couldn’t connect to multiplayer ('+(e.code||e.message)+'). Check Anonymous sign-in and Realtime Database are switched on in Firebase.');
+    netMsg(e.message==='config'?'Multiplayer needs Firebase Hosting (deploy with firebase deploy, or run firebase serve locally). Practice vs CPU works now.':'Couldn’t connect to multiplayer ('+(e.code||e.message)+'). Check Anonymous sign-in and Realtime Database are switched on in Firebase.');
     $('#create').disabled=$('#join').disabled=true;return}
   room.onPeers(()=>{if(mode==='home')lastRender='x'});
 })();
