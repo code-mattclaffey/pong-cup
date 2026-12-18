@@ -31,7 +31,7 @@ The host picks the game in the lobby, and practice mode offers both.
 **Padel (singles)**: a top-down padel court with glass walls.
 - Your racket moves anywhere in your half, so you can come in to the net or drop back to the glass.
 - Serves are underarm and diagonal, alternating sides each point. The serve changes hands each game.
-- Once your opponent has hit, the ball can come off **your back glass once** and you can still play it. You lose the point if it hits your back glass a second time, or comes back over the net without you touching it. The side glass is always in play.
+- **The back glass scores.** If the ball reaches your back glass, your opponent wins the point, so get it past them to their glass and guard your own. The side glass is always in play.
 - Scoring is 15/30/40 with **golden point** at 40–40. A set is first to the chosen number of games, won by 2. At games level (e.g. 4–4), one deciding game takes the set.
 - Match lengths: 1 set to 2, 4 or 6 games, or best of 3 sets to 4 games.
 

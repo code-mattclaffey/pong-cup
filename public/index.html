@@ -208,16 +208,15 @@ const fmtOf=f=>FMTS[f]?f:'1x4',PTS=['0','15','30','40'];
 function clampBat(b,side){const y=clamp(+b.y||H/2,BYMIN,BYMAX),x=+b.x||(side?W*.8:W*.2);return side?{x:clamp(x,W-BXMAX,W-BXMIN),y}:{x:clamp(x,BXMIN,BXMAX),y}}
 function padelServe(s){ // underarm diagonal serve, alternating sides each point
   const left=s.srv===0,deuce=(s.p[0]+s.p[1])%2===0,tx=left?W*.8:W*.2,ty=deuce?H*.3:H*.7;
-  s.x=left?W*.2:W*.8;s.y=deuce?H*.72:H*.28;const d=Math.hypot(tx-s.x,ty-s.y);s.vx=(tx-s.x)/d*300;s.vy=(ty-s.y)/d*300;s.last=s.srv;s.walls=0;s.cd=.9}
+  s.x=left?W*.2:W*.8;s.y=deuce?H*.72:H*.28;const d=Math.hypot(tx-s.x,ty-s.y);s.vx=(tx-s.x)/d*300;s.vy=(ty-s.y)/d*300;s.last=s.srv;s.cd=.9}
 function newPadel(mid,a,b,fmt){const[S,G]=fmtOf(fmt).split('x').map(Number);const s={kind:'padel',mid,a,b,S,G,p:[0,0],g:[0,0],t:[0,0],s:[0,0],srv:Math.random()<.5?0:1,w:null};padelServe(s);s.cd=3;return s}
 function padelPoint(s,w,snd){const l=1-w;if(snd)blip(w===0?880:180);
   if(s.p[w]>=3){s.p=[0,0];s.g[w]++;s.srv=1-s.srv; // a point won at 40 takes the game (golden point at 40-40); at G-G one deciding game
     if(s.g[w]>=s.G&&(s.g[w]-s.g[l]>=2||s.g[w]>s.G)){s.t[w]++;if(s.t[w]>=s.S){s.s=s.S>1?s.t.slice():s.g.slice();s.w=w?s.b:s.a;return}s.g=[0,0]}}
   else s.p[w]++;
   s.s=s.S>1?s.t.slice():s.g.slice();padelServe(s)}
-/* Rules (top-down, so no ball height): once your opponent has hit, the ball may come off YOUR back glass
-   once and you can still play it. You lose the point if it hits your back glass a second time, or comes
-   back over the net without you touching it. Side glass is always in play. */
+/* Rules (top-down, so no ball height): the back glass is the goal. If the ball reaches YOUR back glass,
+   your opponent wins the point. Side glass is always in play. */
 function stepPadel(s,A,B,dt,snd){
   if(s.w)return;if(s.cd>0){s.cd=Math.max(0,s.cd-dt);return}
   const n=Math.ceil(dt/.006),h=dt/n;
@@ -226,9 +225,9 @@ function stepPadel(s,A,B,dt,snd){
     if(s.y<WALL+R){s.y=WALL+R;s.vy=Math.abs(s.vy)*.9}else if(s.y>H-WALL-R){s.y=H-WALL-R;s.vy=-Math.abs(s.vy)*.9}
     for(const side of[0,1]){if(s.last===side)continue;const bt=side?B:A,dx=s.x-bt.x,dy=s.y-bt.y;
       if(dx*dx+dy*dy<=(BR+R)**2){const dir=side?-1:1,off=clamp(dy/(BR+R),-1,1),sp=clamp(Math.hypot(s.vx,s.vy)*1.06,330,820),ang=off*.9;
-        s.vx=dir*Math.cos(ang)*sp;s.vy=Math.sin(ang)*sp;s.x=bt.x+dir*(BR+R+1);s.last=side;s.walls=0;if(snd)blip(560+off*90)}}
-    if(s.x<WALL+R){s.x=WALL+R;s.vx=Math.abs(s.vx)*.72;s.vy*=.85;if(snd)blip(300);if(s.last!==1||++s.walls>=2){padelPoint(s,1,snd);continue}}
-    else if(s.x>W-WALL-R){s.x=W-WALL-R;s.vx=-Math.abs(s.vx)*.72;s.vy*=.85;if(snd)blip(300);if(s.last!==0||++s.walls>=2){padelPoint(s,0,snd);continue}}
+        s.vx=dir*Math.cos(ang)*sp;s.vy=Math.sin(ang)*sp;s.x=bt.x+dir*(BR+R+1);s.last=side;if(snd)blip(560+off*90)}}
+    if(s.x<WALL+R){padelPoint(s,1,snd);continue}
+    else if(s.x>W-WALL-R){padelPoint(s,0,snd);continue}
     if(s.last===1&&ox<NETX&&s.x>=NETX){padelPoint(s,1,snd);continue}
     if(s.last===0&&ox>NETX&&s.x<=NETX){padelPoint(s,0,snd);continue}
   }}
@@ -280,7 +279,7 @@ function drawPadel(c,v){
 function track(e){const c=$('#cv');if(mode!=='game')return;const r=c.getBoundingClientRect();if(!r.height)return;const pd=curKind()==='padel';pad=pd?clamp((e.clientY-r.top)/r.height*H,BYMIN,BYMAX):clamp((e.clientY-r.top)/r.height*H,PH/2,H-PH/2);padX=clamp((e.clientX-r.left)/r.width*W,BXMIN,BXMAX)}
 const curKind=()=>practice?practice.kind:(T&&T.mode==='padel'?'padel':'pong');
 const myBat=side=>clampBat(side?{x:W-padX,y:pad}:{x:padX,y:pad},side);
-function setHelp(){const pd=curKind()==='padel',t=pd?'Move your mouse (or finger) anywhere in your half: up and down, in to the net or back to the glass. The ball can come off your back glass once and stay in play. If it hits your glass twice, or comes back over the net without you touching it, you lose the point. At 40–40 it’s golden point.':'Move your mouse (or drag your finger) up and down anywhere on the page to move your bat. You’re always the red bat on the left.';if($('#help').textContent!==t)$('#help').textContent=t}
+function setHelp(){const pd=curKind()==='padel',t=pd?'Move your mouse (or finger) anywhere in your half: up and down, in to the net or back to the glass. Get the ball past your opponent to their back glass to win the point, and guard your own glass. The side glass is in play. At 40–40 it’s golden point.':'Move your mouse (or drag your finger) up and down anywhere on the page to move your bat. You’re always the red bat on the left.';if($('#help').textContent!==t)$('#help').textContent=t}
 addEventListener('pointermove',track);$('#cv').addEventListener('pointerdown',track);
 
 /* ---------- attract + practice ---------- */
